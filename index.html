@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run Coach</title>
+<meta name="claude:search" content="A voice-guided walk/run interval coach. It speaks when to start walking or running, counts down each segment, and logs heart rate, distance, effort and knee notes in a workout history. Similar to a couch-to-5K style interval timer.">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Run Coach"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--fg:#1d1d1b;--mut:#6b6a66;--run:#d9480f;--walk:#2b8a3e;--line:#dddbd4;--btn:#1d1d1b;--btnfg:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#222220;--fg:#f1f0ec;--mut:#a09f99;--line:#3a3935;--btn:#f1f0ec;--btnfg:#161615;--run:#ff8c5a;--walk:#69db7c}}
+:root[data-theme="dark"]{--bg:#161615;--card:#222220;--fg:#f1f0ec;--mut:#a09f99;--line:#3a3935;--btn:#f1f0ec;--btnfg:#161615;--run:#ff8c5a;--walk:#69db7c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,system-ui,Helvetica,Arial,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{font:inherit;font-weight:600;padding:14px;border-radius:12px;border:0;background:var(--btn);color:var(--btnfg);width:100%;margin-top:12px}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.big{font-size:84px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;line-height:1}
+.type{font-size:34px;font-weight:700;text-align:center;letter-spacing:.04em}
+.sub{text-align:center;color:var(--mut)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:4px;text-align:left}
+td input{padding:8px}
+.hide{display:none}
+.hist{font-size:14px;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<h1>Run Coach</h1>
+
+<section id="setup">
+ <div class="card">
+  <label>Date</label><input type="date" id="date">
+  <label>Start HR (bpm)</label><input type="number" id="hr0" inputmode="numeric">
+  <label>Workout plan (one line per step: Type | Minutes | Speed mph)</label>
+  <textarea id="plantxt" rows="8" style="font-family:ui-monospace,Menlo,monospace"></textarea>
+  <div class="row"><button class="sec" id="loadfull">Load full plan</button><button class="sec" id="loadtest">Load test plan</button></div>
+  <div id="planerr" style="color:var(--run);font-size:13px"></div>
+  <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="voicehr" style="width:auto" checked> Say my HR out loud at each change (experimental)</label>
+  <button class="sec" id="testhr">Test voice HR</button>
+  <div class="sub" style="margin-top:10px;text-align:left;font-size:13px">Voice cues need your phone’s ring switch off silent and volume up. Keep the screen on; the app asks the phone not to sleep.</div>
+  <button class="sec" id="testsnd">Test sound</button>
+  <div class="sub" id="vstat" style="font-size:13px;margin-top:6px"></div>
+  <button id="start">Start workout</button>
+ </div>
+ <button class="sec" id="showlog">Past workouts</button>
+</section>
+
+<section id="live" class="hide">
+ <div class="card">
+  <div class="type" id="ltype">WALK</div>
+  <div class="big" id="lclock">3:00</div>
+  <div class="sub" id="lmeta"></div>
+  <div class="sub" id="lnext" style="margin-top:8px"></div>
+  <div class="sub" id="ltotal" style="margin-top:8px"></div>
+  <div class="sub" id="heard" style="margin-top:8px"></div>
+ </div>
+ <div class="row"><button class="sec" id="pause">Pause</button><button class="sec" id="skip">Next segment</button></div>
+ <button class="sec" id="stop">End workout</button>
+</section>
+
+<section id="finish" class="hide">
+ <div class="card">
+  <strong>Heart rate per segment</strong>
+  <table id="hrtable"></table>
+  <label>Total distance (miles)</label><input type="number" step="0.01" id="dist" inputmode="decimal">
+  <label>Overall effort</label>
+  <select id="effort"><option value="">–</option><option>easy</option><option>moderate</option><option>hard</option></select>
+  <label>Knee pain</label>
+  <select id="knee"><option value="">–</option><option>none</option><option>mild</option><option>moderate</option><option>sharp</option></select>
+  <label>How I felt afterward</label><textarea id="felt" rows="2"></textarea>
+  <button id="save">Save workout</button>
+ </div>
+</section>
+
+<section id="log" class="hide">
+ <div id="logbody"></div>
+ <button class="sec" id="back">Back</button>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const store={
+ get(){try{return JSON.parse(localStorage.getItem('runcoach')||'[]')}catch(e){return []}},
+ set(v){try{localStorage.setItem('runcoach',JSON.stringify(v))}catch(e){}}
+};
+let plan=[],idx=0,segStart=0,pausedAt=0,paused=false,timer=null,flags={},lock=null,t0=0,pauseTotal=0,actx=null,done=[];
+const mk=(t,m,s)=>({t,m,s});
+function buildPlan(r3){return [mk('Walk',3,3.0),mk('Run',10,5.0),mk('Walk',2,3.0),mk('Run',10,5.0),mk('Walk',2,3.0),mk('Run',r3,5.0),mk('Walk',3,3.0)]}
+function show(id){['setup','live','finish','log'].forEach(s=>$(s).classList.toggle('hide',s!==id))}
+let vstat='';
+function showStat(){const el=document.getElementById('vstat');if(el)el.textContent=vstat}
+function speak(txt,cb){try{const ss=speechSynthesis;const u=new SpeechSynthesisUtterance(txt);const vs=ss.getVoices();const v=vs.find(x=>/^en/i.test(x.lang)&&x.default)||vs.find(x=>/^en/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.rate=1;u.onerror=e=>{vstat='Voice error: '+e.error;showStat()};u.onstart=()=>{vstat='Voice OK'};if(cb)u.onend=cb;const go=()=>ss.speak(u);if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,120)}else go()}catch(e){vstat='Voice unavailable: '+e;showStat()}}
+function beep(f,d){try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.25;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch(e){}}
+const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const say=n=>String(n).replace('.0','');
+
+$('date').value=new Date().toISOString().slice(0,10);
+
+function silentWav(){const n=8000,b=new ArrayBuffer(44+n),v=new DataView(b);const w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);for(let i=0;i<n;i++)v.setUint8(44+i,128);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+const FULL='Walk | 3 | 3.0\nRun | 10 | 5.0\nWalk | 2 | 3.0\nRun | 10 | 5.0\nWalk | 2 | 3.0\nRun | 6 | 5.0\nWalk | 3 | 3.0';
+const TEST='Walk | 1 | 3.0\nRun | 2 | 5.0\nWalk | 1 | 3.0\nRun | 2 | 5.0\nWalk | 1 | 3.0';
+try{$('plantxt').value=localStorage.getItem('runplan')||FULL}catch(e){$('plantxt').value=FULL}
+$('loadfull').onclick=()=>{$('plantxt').value=FULL};
+$('loadtest').onclick=()=>{$('plantxt').value=TEST};
+function parsePlan(){const out=[];const lines=$('plantxt').value.split('\n').map(l=>l.trim()).filter(Boolean);for(const l of lines){const p=l.split('|').map(x=>x.trim());const t=/^w/i.test(p[0])?'Walk':/^r/i.test(p[0])?'Run':null;const m=parseFloat(p[1]),s=parseFloat(p[2]);if(!t||!(m>0)||!(s>0)){$('planerr').textContent='Check this line: '+l;return null}out.push(mk(t,m,s))}if(!out.length){$('planerr').textContent='Enter at least one line.';return null}$('planerr').textContent='';try{localStorage.setItem('runplan',$('plantxt').value)}catch(e){}return out}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let hrs=[],rec=null;
+const W={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+function parseHR(t){t=t.toLowerCase().replace(/-/g,' ');const d=t.match(/\d+/g);let s='';if(d)s=d.join('');else{const tk=t.split(/\s+/);for(let i=0;i<tk.length;i++){const v=W[tk[i]];if(v===undefined)continue;if(v>=20){s+=String(v/10);const n=W[tk[i+1]];if(!(n>=1&&n<=9))s+='0'}else s+=String(v)}}const n=+s;return n>=40&&n<=230?n:null}
+function listenNum(done,msg){return new Promise(res=>{if(!SR){msg('Voice input is not supported in this browser');res();return}let to;try{rec&&rec.abort()}catch(e){}try{rec=new SR();rec.lang='en-US';rec.maxAlternatives=3;rec.onresult=e=>{for(const a of e.results[0]){const n=parseHR(a.transcript);if(n){done(n);try{rec.stop()}catch(x){}return}}msg('Did not catch a number: '+e.results[0][0].transcript)};rec.onerror=e=>msg('Voice HR error: '+e.error);rec.onend=()=>{clearTimeout(to);res()};rec.start();to=setTimeout(()=>{try{rec.stop()}catch(x){}},10000)}catch(e){msg('Voice HR unavailable');res()}})}
+function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();return listenNum(n=>{hrs[i]=n;$('heard').textContent='Heard '+n+' bpm ('+plan[i].t+' '+plan[i].m+' min)';speak(n+' beats per minute.')},t=>{$('heard').textContent=t}).then(fillHR)}
+function fillHR(){plan.forEach((p,i)=>{const a=$('hs'+i),b=$('he'+i);if(!a)return;if(!a.value){const v=i===0?$('hr0').value:hrs[i-1];if(v)a.value=v}if(!b.value&&hrs[i])b.value=hrs[i]})}
+$('testhr').onclick=()=>{unlockAudio();$('vstat').textContent='Listening... say a heart rate like "one forty two"';listenNum(n=>{$('vstat').textContent='Heard '+n+' bpm. Voice HR works.'},t=>{$('vstat').textContent=t})};
+let keep=null;
+function unlockAudio(){
+ try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
+ try{if(!keep){keep=new Audio(silentWav());keep.loop=true}keep.play()}catch(e){}
+}
+$('testsnd').onclick=()=>{unlockAudio();beep(880,.3);speak('Sound test. Run for 10 minutes, easy effort.');$('vstat').textContent='Testing voice...';setTimeout(()=>{$('vstat').textContent=vstat||'No voice started: Safari may be blocking speech on this page'},1500)};
+$('start').onclick=async()=>{
+ unlockAudio();
+ plan=parsePlan();if(!plan)return;hrs=[];$('heard').textContent='';idx=0;done=[];t0=Date.now();pauseTotal=0;
+ try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+ show('live');beginSeg(true);
+ timer=setInterval(tick,250);
+};
+document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&timer){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}});
+
+function beginSeg(first){
+ const p=plan[idx];segStart=Date.now();paused=false;flags={};
+ $('ltype').textContent=p.t.toUpperCase();
+ $('ltype').style.color=p.t==='Run'?'var(--run)':'var(--walk)';
+ $('lmeta').textContent=p.m+' min at '+p.s.toFixed(1)+' mph';
+ const n=plan[idx+1];
+ $('lnext').textContent=n?'Next: '+n.t+' '+n.m+' min':'Last segment';
+ $('pause').textContent='Pause';
+ let msg=(first?'Starting workout. ':($('voicehr').checked&&SR?'':'Check your heart rate. '))+p.t+' for '+p.m+' minutes'+(p.t==='Run'?', easy effort, steady breathing.':'.');
+ const vh=!first&&$('voicehr').checked&&SR;if(vh)msg+=' Say your heart rate now.';const pi=idx-1;speak(msg,vh?()=>listenHR(pi):null);beep(880,.3);if(p.t==='Run')setTimeout(()=>beep(880,.3),450);
+}
+function tick(){
+ if(paused)return;
+ const p=plan[idx],total=p.m*60,el=(Date.now()-segStart)/1000,left=total-el;
+ $('lclock').textContent=mmss(left);
+ $('ltotal').textContent='Elapsed '+mmss((Date.now()-t0-pauseTotal)/1000);
+ if(total>=360&&!flags.h&&left<=total/2){flags.h=1;speak('Halfway. '+mmss(left).split(':')[0]+' minutes to go.')}
+ if(total>=120&&!flags.m&&left<=60&&left>55){flags.m=1;speak('One minute left.')}
+ if(total>=60&&!flags.s&&left<=30&&left>25){flags.s=1;speak('30 seconds left.');beep(520,.2)}
+ [3,2,1].forEach(n=>{if(!flags['b'+n]&&left<=n&&left>n-1){flags['b'+n]=1;beep(660,.15)}});
+ if(left<=0)next();
+}
+function next(){
+ done.push(plan[idx]);
+ if(idx>=plan.length-1){finishWorkout();return}
+ idx++;beginSeg(false);
+}
+$('skip').onclick=()=>next();
+$('pause').onclick=()=>{
+ if(!paused){paused=true;pausedAt=Date.now();$('pause').textContent='Resume';speak('Paused')}
+ else{const d=Date.now()-pausedAt;segStart+=d;pauseTotal+=d;paused=false;$('pause').textContent='Pause';speak('Resume')}
+};
+let stopArm=0;
+$('stop').onclick=()=>{if(stopArm){clearTimeout(stopArm);stopArm=0;$('stop').textContent='End workout';finishWorkout(true);return}$('stop').textContent='Tap again to end workout';stopArm=setTimeout(()=>{stopArm=0;$('stop').textContent='End workout'},4000)};
+
+function finishWorkout(early){
+ clearInterval(timer);timer=null;try{lock&&lock.release()}catch(e){}
+ const vh=!early&&$('voicehr').checked&&SR;speak(early?'Workout ended.':vh?'Workout complete. Say your final heart rate now.':'Workout complete. Check your heart rate, and note your distance.',vh?()=>listenHR(plan.length-1):null);beep(990,.5);
+ const rows=plan.map((p,i)=>'<tr><td>'+p.t+' '+p.m+'</td><td><input type="number" inputmode="numeric" placeholder="start" id="hs'+i+'"></td><td><input type="number" inputmode="numeric" placeholder="end" id="he'+i+'"></td></tr>').join('');
+ $('hrtable').innerHTML='<tr><th>Segment</th><th>HR start</th><th>HR end</th></tr>'+rows;
+ show('finish');fillHR();
+}
+
+$('save').onclick=()=>{
+ const w={date:$('date').value,hr0:$('hr0').value,dist:$('dist').value,effort:$('effort').value,knee:$('knee').value,felt:$('felt').value,morning:'',
+  segs:plan.map((p,i)=>({t:p.t,m:p.m,s:p.s,hs:$('hs'+i).value,he:$('he'+i).value}))};
+ const all=store.get();all.unshift(w);store.set(all);
+ ['hr0','dist','effort','knee','felt'].forEach(i=>$(i).value='');
+ renderLog();show('log');
+};
+
+function toText(w){
+ let t='Date: '+w.date+'\nStart HR: '+w.hr0+'\nDistance: '+w.dist+'\n\nType | Time (min) | Speed (mph) | HR (start → end)\n';
+ w.segs.forEach(s=>t+=s.t+' | '+s.m+' | '+s.s.toFixed(1)+' | '+s.hs+' → '+s.he+'\n');
+ t+='\nOverall effort: '+w.effort+'\nKnee pain: '+w.knee+'\nHow I felt afterward: '+w.felt+'\nKnee condition next morning: '+w.morning;
+ return t;
+}
+function renderLog(){
+ const all=store.get();
+ $('logbody').innerHTML=all.length?all.map((w,i)=>'<div class="card"><strong>'+w.date+'</strong> <span class="pill">'+(w.dist||'?')+' mi</span> <span class="pill">'+(w.effort||'effort ?')+'</span> <span class="pill">knee: '+(w.knee||'?')+'</span><div class="hist"><label>Knee condition next morning</label><input data-i="'+i+'" class="morn" value="'+(w.morning||'').replace(/"/g,'&quot;')+'"><button class="sec cp" data-i="'+i+'">Copy as text</button></div></div>').join(''):'<div class="card sub">No workouts saved yet.</div>';
+ document.querySelectorAll('.morn').forEach(el=>el.onchange=()=>{const a=store.get();a[+el.dataset.i].morning=el.value;store.set(a)});
+ document.querySelectorAll('.cp').forEach(el=>el.onclick=async()=>{try{await navigator.clipboard.writeText(toText(store.get()[+el.dataset.i]));el.textContent='Copied'}catch(e){el.textContent='Copy failed'}});
+}
+$('showlog').onclick=()=>{renderLog();show('log')};
+$('back').onclick=()=>show('setup');
+</script>
+</body>
+</html>
