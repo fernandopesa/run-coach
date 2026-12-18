@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Run Coach</title>
+<title>Run Coach (v4)</title>
 <meta name="claude:search" content="A voice-guided walk/run interval coach. It speaks when to start walking or running, counts down each segment, and logs heart rate, distance, effort and knee notes in a workout history. Similar to a couch-to-5K style interval timer.">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Run Coach"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -32,7 +32,7 @@ td input{padding:8px}
 </head>
 <body>
 <main>
-<h1>Run Coach (v3)</h1>
+<h1>Run Coach (v4)</h1>
 
 <section id="setup">
  <div class="card">
@@ -98,9 +98,9 @@ let plan=[],idx=0,segStart=0,pausedAt=0,paused=false,timer=null,flags={},lock=nu
 const mk=(t,m,s)=>({t,m,s});
 function buildPlan(r3){return [mk('Walk',3,3.0),mk('Run',10,5.0),mk('Walk',2,3.0),mk('Run',10,5.0),mk('Walk',2,3.0),mk('Run',r3,5.0),mk('Walk',3,3.0)]}
 function show(id){['setup','live','finish','log'].forEach(s=>$(s).classList.toggle('hide',s!==id))}
-let vstat='';
+let vstat='',spoke=false;
 function showStat(){const el=document.getElementById('vstat');if(el)el.textContent=vstat}
-function speak(txt,cb){try{const ss=speechSynthesis;const u=new SpeechSynthesisUtterance(txt);const vs=ss.getVoices();const v=vs.find(x=>/^en/i.test(x.lang)&&x.default)||vs.find(x=>/^en/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.rate=1;u.onerror=e=>{vstat='Voice error: '+e.error;showStat()};u.onstart=()=>{vstat='Voice OK'};if(cb)u.onend=cb;const go=()=>ss.speak(u);if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,120)}else go()}catch(e){vstat='Voice unavailable: '+e;showStat()}}
+function speak(txt,cb){try{const ss=speechSynthesis;const u=new SpeechSynthesisUtterance(txt);const vs=ss.getVoices();const v=vs.find(x=>/^en/i.test(x.lang)&&x.default)||vs.find(x=>/^en/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.rate=1;u.onerror=e=>{vstat='Voice error: '+e.error;showStat()};u.onstart=()=>{vstat='Voice OK';spoke=true};if(cb)u.onend=cb;const go=()=>ss.speak(u);if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,120)}else go()}catch(e){vstat='Voice unavailable: '+e;showStat()}}
 function beep(f,d){try{const t=actx.currentTime,L=Math.max(d,.3),o=actx.createOscillator(),g=actx.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.18,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+L);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+L+.05)}catch(e){}}
 const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const say=n=>String(n).replace('.0','');
@@ -119,8 +119,13 @@ let hrs=[],rec=null;
 const W={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
 function parseHR(t){t=t.toLowerCase().replace(/-/g,' ');const d=t.match(/\d+/g);let s='';if(d)s=d.join('');else{const tk=t.split(/\s+/);for(let i=0;i<tk.length;i++){const v=W[tk[i]];if(v===undefined)continue;if(v>=20){s+=String(v/10);const n=W[tk[i+1]];if(!(n>=1&&n<=9))s+='0'}else s+=String(v)}}const n=+s;return n>=40&&n<=230?n:null}
 function listenNum(done,msg){return new Promise(res=>{if(!SR){msg('Voice input is not supported in this browser');res();return}let to;try{rec&&rec.abort()}catch(e){}try{rec=new SR();rec.lang='en-US';rec.maxAlternatives=3;rec.onresult=e=>{for(const a of e.results[0]){const n=parseHR(a.transcript);if(n){done(n);try{rec.stop()}catch(x){}return}}msg('Did not catch a number: '+e.results[0][0].transcript)};rec.onerror=e=>msg('Voice HR error: '+e.error);rec.onend=()=>{clearTimeout(to);res()};rec.start();to=setTimeout(()=>{try{rec.stop()}catch(x){}},10000)}catch(e){msg('Voice HR unavailable');res()}})}
-function readBack(n){try{actx&&actx.resume();keep&&keep.play()}catch(e){}setTimeout(()=>speak('Recorded heart rate of '+n+'.'),800)}
-function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();let got=null;return listenNum(n=>{got=n;hrs[i]=n;$('heard').textContent='Heard '+n+' bpm ('+plan[i].t+' '+plan[i].m+' min)'},t=>{$('heard').textContent=t}).then(()=>{fillHR();if(got)readBack(got)})}
+function readBack(n){
+ try{actx&&actx.resume();if(keep){keep.pause();keep.currentTime=0;keep.play()}}catch(e){}
+ const msg='Recorded heart rate of '+n+'.';
+ setTimeout(()=>{beep(659,.4);setTimeout(()=>beep(784,.5),180)},400);
+ setTimeout(()=>{spoke=false;speak(msg);setTimeout(()=>{if(!spoke)speak(msg)},2500)},1300);
+}
+function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();let got=null;return listenNum(n=>{got=n;hrs[i]=n;$('heard').textContent='Recorded heart rate of '+n+' ('+plan[i].t+' '+plan[i].m+' min)'},t=>{$('heard').textContent=t}).then(()=>{fillHR();if(got)readBack(got)})}
 function fillHR(){plan.forEach((p,i)=>{const a=$('hs'+i),b=$('he'+i);if(!a)return;if(!a.value){const v=i===0?$('hr0').value:hrs[i-1];if(v)a.value=v}if(!b.value&&hrs[i])b.value=hrs[i]})}
 $('testhr').onclick=()=>{unlockAudio();$('vstat').textContent='Listening... say a heart rate like "one forty two"';let got=null;listenNum(n=>{got=n;$('vstat').textContent='Heard '+n+' bpm. Voice HR works.'},t=>{$('vstat').textContent=t}).then(()=>{if(got)readBack(got)})};
 let keep=null;
