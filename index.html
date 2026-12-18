@@ -119,9 +119,10 @@ let hrs=[],rec=null;
 const W={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
 function parseHR(t){t=t.toLowerCase().replace(/-/g,' ');const d=t.match(/\d+/g);let s='';if(d)s=d.join('');else{const tk=t.split(/\s+/);for(let i=0;i<tk.length;i++){const v=W[tk[i]];if(v===undefined)continue;if(v>=20){s+=String(v/10);const n=W[tk[i+1]];if(!(n>=1&&n<=9))s+='0'}else s+=String(v)}}const n=+s;return n>=40&&n<=230?n:null}
 function listenNum(done,msg){return new Promise(res=>{if(!SR){msg('Voice input is not supported in this browser');res();return}let to;try{rec&&rec.abort()}catch(e){}try{rec=new SR();rec.lang='en-US';rec.maxAlternatives=3;rec.onresult=e=>{for(const a of e.results[0]){const n=parseHR(a.transcript);if(n){done(n);try{rec.stop()}catch(x){}return}}msg('Did not catch a number: '+e.results[0][0].transcript)};rec.onerror=e=>msg('Voice HR error: '+e.error);rec.onend=()=>{clearTimeout(to);res()};rec.start();to=setTimeout(()=>{try{rec.stop()}catch(x){}},10000)}catch(e){msg('Voice HR unavailable');res()}})}
-function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();return listenNum(n=>{hrs[i]=n;$('heard').textContent='Heard '+n+' bpm ('+plan[i].t+' '+plan[i].m+' min)';speak('Recorded heart rate of '+n+'.')},t=>{$('heard').textContent=t}).then(fillHR)}
+function readBack(n){try{actx&&actx.resume();keep&&keep.play()}catch(e){}setTimeout(()=>speak('Recorded heart rate of '+n+'.'),800)}
+function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();let got=null;return listenNum(n=>{got=n;hrs[i]=n;$('heard').textContent='Heard '+n+' bpm ('+plan[i].t+' '+plan[i].m+' min)'},t=>{$('heard').textContent=t}).then(()=>{fillHR();if(got)readBack(got)})}
 function fillHR(){plan.forEach((p,i)=>{const a=$('hs'+i),b=$('he'+i);if(!a)return;if(!a.value){const v=i===0?$('hr0').value:hrs[i-1];if(v)a.value=v}if(!b.value&&hrs[i])b.value=hrs[i]})}
-$('testhr').onclick=()=>{unlockAudio();$('vstat').textContent='Listening... say a heart rate like "one forty two"';listenNum(n=>{$('vstat').textContent='Heard '+n+' bpm. Voice HR works.'},t=>{$('vstat').textContent=t})};
+$('testhr').onclick=()=>{unlockAudio();$('vstat').textContent='Listening... say a heart rate like "one forty two"';let got=null;listenNum(n=>{got=n;$('vstat').textContent='Heard '+n+' bpm. Voice HR works.'},t=>{$('vstat').textContent=t}).then(()=>{if(got)readBack(got)})};
 let keep=null;
 function unlockAudio(){
  try{if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
@@ -131,7 +132,8 @@ $('testsnd').onclick=()=>{unlockAudio();beep(659,.5);speak('Sound test. Run for 
 $('start').onclick=async()=>{
  unlockAudio();
  plan=parsePlan();if(!plan)return;hrs=[];$('heard').textContent='';idx=0;done=[];t0=Date.now();pauseTotal=0;
- try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+ try{navigator.wakeLock.request('screen').then(l=>{lock=l}).catch(()=>{})}catch(e){}
+ try{const pu=new SpeechSynthesisUtterance('.');pu.volume=0;speechSynthesis.speak(pu)}catch(e){}
  show('live');beginSeg(true);
  timer=setInterval(tick,250);
 };
@@ -146,7 +148,7 @@ function beginSeg(first){
  $('lnext').textContent=n?'Next: '+n.t+' '+n.m+' min':'Last segment';
  $('pause').textContent='Pause';
  let msg=(first?'Starting workout. ':($('voicehr').checked&&SR?'':'Check your heart rate. '))+p.t+' for '+p.m+(p.m==1?' minute.':' minutes.');
- const vh=!first&&$('voicehr').checked&&SR;if(vh)msg+=' Say your heart rate now.';const pi=idx-1;speak(msg,vh?()=>listenHR(pi):null);if(p.t==='Run'){beep(523,.5);setTimeout(()=>beep(659,.6),220)}else{beep(659,.5);setTimeout(()=>beep(523,.6),220)}
+ const vh=!first&&$('voicehr').checked&&SR;if(vh)msg+=' Say your heart rate now.';const pi=idx-1;setTimeout(()=>speak(msg,vh?()=>listenHR(pi):null),first?700:0);if(p.t==='Run'){beep(523,.5);setTimeout(()=>beep(659,.6),220)}else{beep(659,.5);setTimeout(()=>beep(523,.6),220)}
 }
 function tick(){
  if(paused)return;
