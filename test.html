@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Readback Test Lab (T1)</title>
+<html lang="en"><head><meta charset="utf-8"><title>Readback Test Lab (T2)</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -13,7 +13,7 @@ button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}b
 pre{font-size:12px;border:1px solid var(--line);border-radius:10px;padding:8px;height:260px;overflow:auto;white-space:pre-wrap;margin-top:12px}
 .row{display:flex;gap:8px}.row>*{flex:1;text-align:center}
 </style></head><body><main>
-<h1>Readback Test Lab (T1)</h1>
+<h1>Readback Test Lab (T2)</h1>
 <p>Tap <b>1. Start audio</b> first. Then tap a test. Say a heart rate (like “one forty two”) when the log says listening, and note whether you hear “Recorded heart rate of …”. A follow-up voice check plays 10 seconds later. When done, tap Copy log and paste it to Claude with your notes.</p>
 <button id="init">1. Start audio</button>
 <label><input type="checkbox" id="kp" checked> silent keepalive audio (like the main app)</label>
@@ -39,7 +39,7 @@ async function initAudio(){
 }
 function tts(txt,tag){return new Promise(res=>{try{const ss=speechSynthesis,u=new SpeechSynthesisUtterance(txt),vs=ss.getVoices(),v=vs.find(x=>/^en/i.test(x.lang)&&x.default)||vs.find(x=>/^en/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';
  u.onstart=()=>log(tag+': voice started');u.onend=()=>{log(tag+': voice ended');res()};u.onerror=e=>{log(tag+': voice error '+e.error);res()};
- ss.speak(u);log(tag+': speak() called, ctx='+actx.state);setTimeout(res,8000)}catch(e){log(tag+': voice exception '+e);res()}})}
+ const was=ss.speaking||ss.pending;const go=()=>{ss.speak(u);log(tag+': speak() called, ctx='+actx.state+', queue was '+(was?'busy':'empty'))};if(was){ss.cancel();setTimeout(go,150)}else go();setTimeout(res,8000)}catch(e){log(tag+': voice exception '+e);res()}})}
 function b64buf(x){const bin=atob(x),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer}
 function dec(x){return new Promise((res,rej)=>actx.decodeAudioData(b64buf(x),res,rej))}
 async function loadClips(){if(bufs)return bufs;const o={p:await dec(CLIPS.p),d:[]};for(const c of CLIPS.d)o.d.push(await dec(c));bufs=o;return o}
