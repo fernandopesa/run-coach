@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Run Coach (v4.5)</title>
+<title>Run Coach (v4.6)</title>
 <meta name="claude:search" content="A voice-guided walk/run interval coach. It speaks when to start walking or running, counts down each segment, and logs heart rate, distance, effort and knee notes in a workout history. Similar to a couch-to-5K style interval timer.">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Run Coach"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -32,7 +32,7 @@ td input{padding:8px}
 </head>
 <body>
 <main>
-<h1>Run Coach (v4.5)</h1>
+<h1>Run Coach (v4.6)</h1>
 
 <section id="setup">
  <div class="card">
@@ -42,7 +42,7 @@ td input{padding:8px}
   <textarea id="plantxt" rows="8" style="font-family:ui-monospace,Menlo,monospace"></textarea>
   <div class="row"><button class="sec" id="loadfull">Load full plan</button><button class="sec" id="loadtest">Load test plan</button></div>
   <div id="planerr" style="color:var(--run);font-size:13px"></div>
-  <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="voicehr" style="width:auto" checked> Say my HR out loud at each change (experimental)</label>
+  <label style="display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="voicehr" style="width:auto" checked> Say my HR out loud at each change</label>
   <button id="start">Start workout</button>
   <details style="margin-top:14px">
    <summary style="color:var(--mut);font-size:14px">Tests and tips</summary>
@@ -100,7 +100,24 @@ function buildPlan(r3){return [mk('Walk',3,3.0),mk('Run',10,5.0),mk('Walk',2,3.0
 function show(id){['setup','live','finish','log'].forEach(s=>$(s).classList.toggle('hide',s!==id))}
 let vstat='',spoke=false;
 function showStat(){const el=document.getElementById('vstat');if(el)el.textContent=vstat}
-function speak(txt,cb){try{const ss=speechSynthesis;const u=new SpeechSynthesisUtterance(txt);const vs=ss.getVoices();const v=vs.find(x=>/^en/i.test(x.lang)&&x.default)||vs.find(x=>/^en/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';u.rate=1;u.onerror=e=>{vstat='Voice error: '+e.error;showStat()};u.onstart=()=>{vstat='Voice OK';spoke=true};if(cb)u.onend=cb;const go=()=>ss.speak(u);if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,120)}else go()}catch(e){vstat='Voice unavailable: '+e;showStat()}}
+function speak(txt,cb){
+ try{
+  const ss=window.speechSynthesis;
+  const u=new SpeechSynthesisUtterance(txt);
+  const vs=ss.getVoices();
+  const v=vs.find(x=>/^en/i.test(x.lang)&&x.default)||vs.find(x=>/^en/i.test(x.lang));
+  if(v){u.voice=v;u.lang=v.lang}else u.lang='en-US';
+  u.rate=1;
+  u.onstart=()=>{vstat='Voice started';spoke=true;showStat()};
+  u.onend=()=>{vstat='Voice finished';showStat();if(cb)cb()};
+  u.onerror=e=>{vstat='Voice error: '+(e.error||'unknown');showStat()};
+  const go=()=>{try{ss.speak(u)}catch(e){vstat='Voice unavailable: '+e;showStat()}};
+  // Avoid cancelling a healthy utterance. If Safari has a stale queued utterance,
+  // clear it and give its speech engine time to reset before starting this one.
+  if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,300)}else go();
+  return u;
+ }catch(e){vstat='Voice unavailable: '+e;showStat()}
+}
 function beep(f,d){try{const t=actx.currentTime,L=Math.max(d,.3),o=actx.createOscillator(),g=actx.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.18,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+L);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+L+.05)}catch(e){}}
 const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const say=n=>String(n).replace('.0','');
@@ -121,9 +138,24 @@ function parseHR(t){t=t.toLowerCase().replace(/-/g,' ');const d=t.match(/\d+/g);
 function listenNum(done,msg){return new Promise(res=>{if(!SR){msg('Voice input is not supported in this browser');res();return}let to;try{rec&&rec.abort()}catch(e){}try{rec=new SR();rec.lang='en-US';rec.maxAlternatives=3;rec.onresult=e=>{for(const a of e.results[0]){const n=parseHR(a.transcript);if(n){done(n);try{rec.stop()}catch(x){}return}}msg('Did not catch a number: '+e.results[0][0].transcript)};rec.onerror=e=>msg('Voice HR error: '+e.error);rec.onend=()=>{clearTimeout(to);res()};rec.start();to=setTimeout(()=>{try{rec.stop()}catch(x){}},10000)}catch(e){msg('Voice HR unavailable');res()}})}
 function readBack(n){
  const msg='Recorded heart rate of '+n+'.';
- (async()=>{try{await actx.suspend();await actx.resume()}catch(e){}
-  setTimeout(()=>{spoke=false;speak(msg);
-   setTimeout(()=>{const st=spoke?'voice started':'voice did not start';$('vstat').textContent='Readback: '+st;const h=$('heard');if(h&&h.textContent.indexOf('voice')<0)h.textContent+=' ('+st+')'},3000)},2000)})();
+ // SpeechRecognition has just released the microphone. On iOS, immediately
+ // suspending/resuming AudioContext here can disrupt the speech-synthesis handoff.
+ // Let recognition fully close, then start the confirmation without touching audio context.
+ $('vstat').textContent='HR '+n+' captured. Preparing voice confirmation...';
+ showStat();
+ setTimeout(()=>{
+  spoke=false;
+  speak(msg);
+  // Report whether playback actually starts; this is more useful than assuming
+  // that a queued utterance played merely because speak() returned.
+  setTimeout(()=>{
+   if(!spoke){
+    $('vstat').textContent='Readback did not start. HR '+n+' was saved on screen; tap Test sound to check voice playback.';
+    const h=$('heard');
+    if(h)h.textContent='Recorded heart rate of '+n+' (voice confirmation did not start)';
+   }
+  },5000);
+ },800);
 }
 function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();let got=null;return listenNum(n=>{got=n;hrs[i]=n;$('heard').textContent='Recorded heart rate of '+n+' ('+plan[i].t+' '+plan[i].m+' min)'},t=>{$('heard').textContent=t}).then(()=>{fillHR();if(got)readBack(got)})}
 function fillHR(){plan.forEach((p,i)=>{const a=$('hs'+i),b=$('he'+i);if(!a)return;if(!a.value){const v=i===0?$('hr0').value:hrs[i-1];if(v)a.value=v}if(!b.value&&hrs[i])b.value=hrs[i]})}
