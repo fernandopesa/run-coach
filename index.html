@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Run Coach (v4.6)</title>
+<title>Run Coach (v4.7)</title>
 <meta name="claude:search" content="A voice-guided walk/run interval coach. It speaks when to start walking or running, counts down each segment, and logs heart rate, distance, effort and knee notes in a workout history. Similar to a couch-to-5K style interval timer.">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Run Coach"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -32,7 +32,7 @@ td input{padding:8px}
 </head>
 <body>
 <main>
-<h1>Run Coach (v4.6)</h1>
+<h1>Run Coach (v4.7)</h1>
 
 <section id="setup">
  <div class="card">
@@ -135,27 +135,54 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let hrs=[],rec=null;
 const W={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
 function parseHR(t){t=t.toLowerCase().replace(/-/g,' ');const d=t.match(/\d+/g);let s='';if(d)s=d.join('');else{const tk=t.split(/\s+/);for(let i=0;i<tk.length;i++){const v=W[tk[i]];if(v===undefined)continue;if(v>=20){s+=String(v/10);const n=W[tk[i+1]];if(!(n>=1&&n<=9))s+='0'}else s+=String(v)}}const n=+s;return n>=40&&n<=230?n:null}
-function listenNum(done,msg){return new Promise(res=>{if(!SR){msg('Voice input is not supported in this browser');res();return}let to;try{rec&&rec.abort()}catch(e){}try{rec=new SR();rec.lang='en-US';rec.maxAlternatives=3;rec.onresult=e=>{for(const a of e.results[0]){const n=parseHR(a.transcript);if(n){done(n);try{rec.stop()}catch(x){}return}}msg('Did not catch a number: '+e.results[0][0].transcript)};rec.onerror=e=>msg('Voice HR error: '+e.error);rec.onend=()=>{clearTimeout(to);res()};rec.start();to=setTimeout(()=>{try{rec.stop()}catch(x){}},10000)}catch(e){msg('Voice HR unavailable');res()}})}
+function listenNum(done,msg){return new Promise(res=>{
+ if(!SR){msg('Voice input is not supported in this browser');res();return}
+ let to, finished=false;
+ const finish=()=>{
+  if(finished)return; finished=true; clearTimeout(to);
+  // Release the microphone recognizer before trying to speak on iOS Safari.
+  try{rec.onresult=rec.onerror=rec.onend=null;rec=null}catch(e){}
+  // Stop the looping silent media element: it can keep Safari's audio session
+  // in a media-playback state after speech recognition has used the microphone.
+  try{if(keep){keep.pause();keep.currentTime=0}}catch(e){}
+  res();
+ };
+ try{
+  try{rec&&rec.abort()}catch(e){}
+  rec=new SR();rec.lang='en-US';rec.maxAlternatives=3;
+  rec.onresult=e=>{
+   for(const a of e.results[0]){
+    const n=parseHR(a.transcript);
+    if(n){done(n);try{rec.stop()}catch(x){}return}
+   }
+   msg('Did not catch a number: '+e.results[0][0].transcript);
+  };
+  rec.onerror=e=>{msg('Voice HR error: '+e.error);};
+  rec.onend=finish;
+  rec.start();
+  to=setTimeout(()=>{try{rec.stop()}catch(x){finish()}},10000);
+ }catch(e){msg('Voice HR unavailable');finish()}
+})}
 function readBack(n){
  const msg='Recorded heart rate of '+n+'.';
- // SpeechRecognition has just released the microphone. On iOS, immediately
- // suspending/resuming AudioContext here can disrupt the speech-synthesis handoff.
- // Let recognition fully close, then start the confirmation without touching audio context.
- $('vstat').textContent='HR '+n+' captured. Preparing voice confirmation...';
+ $('vstat').textContent='HR '+n+' captured. Releasing audio input...';
  showStat();
+ // On iOS, stop the persistent silent <audio> workaround after recognition.
+ // Then clear any stale utterance and allow the microphone/audio route to settle.
+ try{if(keep){keep.pause();keep.currentTime=0}}catch(e){}
+ try{window.speechSynthesis.cancel()}catch(e){}
  setTimeout(()=>{
   spoke=false;
   speak(msg);
-  // Report whether playback actually starts; this is more useful than assuming
-  // that a queued utterance played merely because speak() returned.
   setTimeout(()=>{
    if(!spoke){
-    $('vstat').textContent='Readback did not start. HR '+n+' was saved on screen; tap Test sound to check voice playback.';
-    const h=$('heard');
-    if(h)h.textContent='Recorded heart rate of '+n+' (voice confirmation did not start)';
+    $('vstat').textContent='Speech did not start. HR '+n+' is saved on screen.';
+    const h=$('heard');if(h)h.textContent='Recorded heart rate of '+n+' (no voice confirmation)';
+   }else{
+    $('vstat').textContent='Speech engine started. If silent, Safari is reporting playback without audible output.';
    }
   },5000);
- },800);
+ },1500);
 }
 function listenHR(i){if(!SR||!$('voicehr').checked)return Promise.resolve();let got=null;return listenNum(n=>{got=n;hrs[i]=n;$('heard').textContent='Recorded heart rate of '+n+' ('+plan[i].t+' '+plan[i].m+' min)'},t=>{$('heard').textContent=t}).then(()=>{fillHR();if(got)readBack(got)})}
 function fillHR(){plan.forEach((p,i)=>{const a=$('hs'+i),b=$('he'+i);if(!a)return;if(!a.value){const v=i===0?$('hr0').value:hrs[i-1];if(v)a.value=v}if(!b.value&&hrs[i])b.value=hrs[i]})}
